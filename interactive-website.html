@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>交互体验空间</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            overflow: hidden;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            font-family: 'Arial', sans-serif;
+            cursor: none;
+            user-select: none;
+            height: 100vh;
+        }
+
+        #canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+
+        .custom-cursor {
+            position: fixed;
+            width: 30px;
+            height: 30px;
+            background: radial-gradient(circle, rgba(255, 255, 255, 1) 0%, rgba(255, 255, 255, 0.8) 40%, rgba(255, 255, 255, 0.4) 70%, transparent 100%);
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 1000;
+            transition: transform 0.1s ease;
+            box-shadow: 0 0 40px rgba(255, 255, 255, 0.8), 0 0 80px rgba(255, 255, 255, 0.4);
+        }
+
+        .custom-cursor::after {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 80px;
+            height: 80px;
+            border: 4px solid rgba(255, 255, 255, 0.6);
+            border-radius: 50%;
+            animation: pulse 1.5s infinite;
+            box-shadow: 0 0 30px rgba(255, 255, 255, 0.5);
+        }
+
+        .custom-cursor::before {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 120px;
+            height: 120px;
+            border: 3px solid rgba(255, 255, 255, 0.4);
+            border-radius: 50%;
+            animation: pulse 2s infinite;
+            box-shadow: 0 0 50px rgba(255, 255, 255, 0.3);
+        }
+
+        @keyframes pulse {
+            0% {
+                transform: translate(-50%, -50%) scale(1);
+                opacity: 1;
+            }
+            100% {
+                transform: translate(-50%, -50%) scale(2.5);
+                opacity: 0;
+            }
+        }
+
+        .particle-trail {
+            position: absolute;
+            width: 4px;
+            height: 4px;
+            background: #ffffff;
+            border-radius: 50%;
+            pointer-events: none;
+            animation: fadeOut 1s ease-out forwards;
+        }
+
+        @keyframes fadeOut {
+            0% {
+                opacity: 1;
+                transform: scale(1);
+            }
+            100% {
+                opacity: 0;
+                transform: scale(0);
+            }
+        }
+
+        .click-effect {
+            position: absolute;
+            width: 80px;
+            height: 80px;
+            border: 3px solid rgba(255, 255, 255, 0.8);
+            border-radius: 50%;
+            pointer-events: none;
+            animation: ripple 0.8s ease-out forwards;
+        }
+
+        @keyframes ripple {
+            0% {
+                transform: scale(0);
+                opacity: 1;
+            }
+            100% {
+                transform: scale(2);
+                opacity: 0;
+            }
+        }
+
+        .background-particles {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 0;
+            pointer-events: none;
+        }
+
+        .bg-particle {
+            position: absolute;
+            width: 2px;
+            height: 2px;
+            background: rgba(255, 255, 255, 0.3);
+            border-radius: 50%;
+            animation: float 6s ease-in-out infinite;
+        }
+
+        @keyframes float {
+            0%, 100% {
+                transform: translateY(0px) rotate(0deg);
+                opacity: 0.3;
+            }
+            50% {
+                transform: translateY(-20px) rotate(180deg);
+                opacity: 0.8;
+            }
+        }
+
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    <div class="background-particles"></div>
+    <div class="custom-cursor"></div>
+
+    <script>
+        class InteractiveWebsite {
+            constructor() {
+                this.canvas = document.getElementById('canvas');
+                this.ctx = this.canvas.getContext('2d');
+                this.cursor = document.querySelector('.custom-cursor');
+                
+                this.particles = [];
+                this.trails = [];
+                this.clickEffects = [];
+                this.mouse = { x: 0, y: 0, prevX: 0, prevY: 0, speed: 0 };
+                
+                this.audioContext = null;
+                this.sounds = [];
+                this.lastSoundIndex = -1;
+                
+                this.init();
+            }
+
+            init() {
+                this.resizeCanvas();
+                this.setupEventListeners();
+                this.createBackgroundParticles();
+                this.initAudio();
+                this.animate();
+                
+            }
+
+            resizeCanvas() {
+                this.canvas.width = window.innerWidth;
+                this.canvas.height = window.innerHeight;
+            }
+
+            setupEventListeners() {
+                window.addEventListener('resize', () => this.resizeCanvas());
+                
+                document.addEventListener('mousemove', (e) => {
+                    this.mouse.prevX = this.mouse.x;
+                    this.mouse.prevY = this.mouse.y;
+                    this.mouse.x = e.clientX;
+                    this.mouse.y = e.clientY;
+                    
+                    const dx = this.mouse.x - this.mouse.prevX;
+                    const dy = this.mouse.y - this.mouse.prevY;
+                    this.mouse.speed = Math.sqrt(dx * dx + dy * dy);
+                    
+                    this.updateCursor();
+                    this.createParticleTrail();
+                    this.createInteractiveEffects();
+                });
+
+                document.addEventListener('click', (e) => {
+                    this.createClickEffect(e.clientX, e.clientY);
+                    this.playRandomSound();
+                    this.showSoundIndicator();
+                });
+
+                document.addEventListener('mousedown', () => {
+                    this.cursor.style.transform = 'scale(0.8)';
+                });
+
+                document.addEventListener('mouseup', () => {
+                    this.cursor.style.transform = 'scale(1)';
+                });
+            }
+
+            updateCursor() {
+                this.cursor.style.left = this.mouse.x - 15 + 'px';
+                this.cursor.style.top = this.mouse.y - 15 + 'px';
+            }
+
+            createBackgroundParticles() {
+                const container = document.querySelector('.background-particles');
+                for (let i = 0; i < 50; i++) {
+                    const particle = document.createElement('div');
+                    particle.className = 'bg-particle';
+                    particle.style.left = Math.random() * window.innerWidth + 'px';
+                    particle.style.top = Math.random() * window.innerHeight + 'px';
+                    particle.style.animationDelay = Math.random() * 6 + 's';
+                    particle.style.animationDuration = (4 + Math.random() * 4) + 's';
+                    container.appendChild(particle);
+                }
+            }
+
+            createParticleTrail() {
+                if (this.mouse.speed > 1) {
+                    const trail = {
+                        x: this.mouse.x,
+                        y: this.mouse.y,
+                        vx: (Math.random() - 0.5) * 6,
+                        vy: (Math.random() - 0.5) * 6,
+                        life: 1,
+                        decay: 0.015,
+                        size: Math.random() * 6 + 3,
+                        color: this.getRandomColor()
+                    };
+                    this.trails.push(trail);
+                }
+            }
+
+            createInteractiveEffects() {
+                // 根据鼠标速度创建不同强度的效果
+                if (this.mouse.speed > 5) {
+                    this.createSpeedParticles();
+                }
+                
+                // 创建连接线效果
+                if (this.mouse.speed > 2) {
+                    this.createConnectionLines();
+                }
+            }
+
+            createSpeedParticles() {
+                for (let i = 0; i < 6; i++) {
+                    this.particles.push({
+                        x: this.mouse.x,
+                        y: this.mouse.y,
+                        vx: (Math.random() - 0.5) * 12,
+                        vy: (Math.random() - 0.5) * 12,
+                        life: 1,
+                        decay: 0.012,
+                        size: Math.random() * 8 + 4,
+                        color: this.getRandomColor()
+                    });
+                }
+            }
+
+            createConnectionLines() {
+                // 创建从鼠标到最近粒子的连接线
+                if (this.particles.length > 0) {
+                    const nearestParticle = this.findNearestParticle();
+                    if (nearestParticle && this.getDistance(this.mouse, nearestParticle) < 100) {
+                        this.particles.push({
+                            x: this.mouse.x,
+                            y: this.mouse.y,
+                            targetX: nearestParticle.x,
+                            targetY: nearestParticle.y,
+                            life: 1,
+                            decay: 0.03,
+                            type: 'connection'
+                        });
+                    }
+                }
+            }
+
+            findNearestParticle() {
+                let nearest = null;
+                let minDistance = Infinity;
+                
+                for (const particle of this.particles) {
+                    if (particle.type !== 'connection') {
+                        const distance = this.getDistance(this.mouse, particle);
+                        if (distance < minDistance) {
+                            minDistance = distance;
+                            nearest = particle;
+                        }
+                    }
+                }
+                
+                return nearest;
+            }
+
+            getDistance(point1, point2) {
+                const dx = point1.x - point2.x;
+                const dy = point1.y - point2.y;
+                return Math.sqrt(dx * dx + dy * dy);
+            }
+
+            createClickEffect(x, y) {
+                const effect = document.createElement('div');
+                effect.className = 'click-effect';
+                effect.style.left = x - 60 + 'px';
+                effect.style.top = y - 60 + 'px';
+                effect.style.width = '120px';
+                effect.style.height = '120px';
+                effect.style.borderColor = this.getRandomColor();
+                effect.style.borderWidth = '5px';
+                document.body.appendChild(effect);
+                
+                setTimeout(() => {
+                    effect.remove();
+                }, 800);
+
+                // 创建爆炸粒子
+                for (let i = 0; i < 20; i++) {
+                    const angle = (Math.PI * 2 * i) / 20;
+                    const speed = Math.random() * 10 + 5;
+                    
+                    this.particles.push({
+                        x: x,
+                        y: y,
+                        vx: Math.cos(angle) * speed,
+                        vy: Math.sin(angle) * speed,
+                        life: 1,
+                        decay: 0.015,
+                        size: Math.random() * 8 + 5,
+                        color: this.getRandomColor()
+                    });
+                }
+            }
+
+            getRandomColor() {
+                const colors = [
+                    '#ff6b9d', '#4ecdc4', '#45b7d1', '#f9ca24', '#f0932b',
+                    '#eb4d4b', '#6c5ce7', '#a29bfe', '#fd79a8', '#fdcb6e',
+                    '#00b894', '#00cec9', '#0984e3', '#6c5ce7', '#a29bfe'
+                ];
+                return colors[Math.floor(Math.random() * colors.length)];
+            }
+
+            initAudio() {
+                try {
+                    this.audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                    this.createSoundLibrary();
+                } catch (e) {
+                    console.log('Audio not supported');
+                }
+            }
+
+            createSoundLibrary() {
+                // 创建多样化的音效库
+                const soundTypes = [
+                    { name: '清脆铃音', freq: 880, duration: 0.5, type: 'sine', harmonics: 2 },
+                    { name: '电子哔声', freq: 440, duration: 0.3, type: 'square', harmonics: 1 },
+                    { name: '柔和音符', freq: 660, duration: 0.8, type: 'triangle', harmonics: 1 },
+                    { name: '低沉鼓点', freq: 110, duration: 0.2, type: 'sawtooth', harmonics: 3 },
+                    { name: '高音闪烁', freq: 1320, duration: 0.4, type: 'sine', harmonics: 1 },
+                    { name: '中音和弦', freq: 330, duration: 0.6, type: 'triangle', harmonics: 2 },
+                    { name: '低音共鸣', freq: 165, duration: 0.7, type: 'sine', harmonics: 4 },
+                    { name: '尖锐音效', freq: 1760, duration: 0.25, type: 'square', harmonics: 1 },
+                    { name: '温暖音色', freq: 550, duration: 0.9, type: 'sine', harmonics: 2 },
+                    { name: '神秘音调', freq: 220, duration: 1.0, type: 'triangle', harmonics: 3 },
+                    { name: '清脆敲击', freq: 990, duration: 0.35, type: 'square', harmonics: 2 },
+                    { name: '悠扬旋律', freq: 770, duration: 0.75, type: 'sine', harmonics: 1 }
+                ];
+                
+                this.sounds = soundTypes;
+            }
+
+            playRandomSound() {
+                if (!this.audioContext) return;
+                
+                let soundIndex;
+                do {
+                    soundIndex = Math.floor(Math.random() * this.sounds.length);
+                } while (soundIndex === this.lastSoundIndex && this.sounds.length > 1);
+                
+                this.lastSoundIndex = soundIndex;
+                const sound = this.sounds[soundIndex];
+                
+                // 创建主音调
+                const oscillator = this.audioContext.createOscillator();
+                const gainNode = this.audioContext.createGain();
+                const filterNode = this.audioContext.createBiquadFilter();
+                
+                oscillator.connect(filterNode);
+                filterNode.connect(gainNode);
+                gainNode.connect(this.audioContext.destination);
+                
+                oscillator.frequency.setValueAtTime(sound.freq, this.audioContext.currentTime);
+                oscillator.type = sound.type;
+                
+                // 添加谐波
+                for (let i = 1; i < sound.harmonics; i++) {
+                    const harmonic = this.audioContext.createOscillator();
+                    const harmonicGain = this.audioContext.createGain();
+                    
+                    harmonic.connect(harmonicGain);
+                    harmonicGain.connect(filterNode);
+                    
+                    harmonic.frequency.setValueAtTime(sound.freq * (i + 1), this.audioContext.currentTime);
+                    harmonic.type = sound.type;
+                    
+                    harmonicGain.gain.setValueAtTime(0.1 / (i + 1), this.audioContext.currentTime);
+                    harmonicGain.gain.exponentialRampToValueAtTime(0.01, this.audioContext.currentTime + sound.duration);
+                    
+                    harmonic.start(this.audioContext.currentTime);
+                    harmonic.stop(this.audioContext.currentTime + sound.duration);
+                }
+                
+                // 滤波器设置
+                filterNode.type = 'lowpass';
+                filterNode.frequency.setValueAtTime(sound.freq * 3, this.audioContext.currentTime);
+                
+                // 音量包络
+                gainNode.gain.setValueAtTime(0.1, this.audioContext.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, this.audioContext.currentTime + sound.duration);
+                
+                oscillator.start(this.audioContext.currentTime);
+                oscillator.stop(this.audioContext.currentTime + sound.duration);
+            }
+
+            showSoundIndicator() {
+                // 音效指示器已删除，只播放音效
+            }
+
+            updateElements() {
+                // 更新粒子
+                for (let i = this.particles.length - 1; i >= 0; i--) {
+                    const particle = this.particles[i];
+                    
+                    if (particle.type === 'connection') {
+                        particle.life -= particle.decay;
+                    } else {
+                        particle.x += particle.vx;
+                        particle.y += particle.vy;
+                        particle.vx *= 0.98;
+                        particle.vy *= 0.98;
+                        particle.life -= particle.decay;
+                    }
+                    
+                    if (particle.life <= 0) {
+                        this.particles.splice(i, 1);
+                    }
+                }
+
+                // 更新轨迹
+                for (let i = this.trails.length - 1; i >= 0; i--) {
+                    const trail = this.trails[i];
+                    trail.x += trail.vx;
+                    trail.y += trail.vy;
+                    trail.vx *= 0.95;
+                    trail.vy *= 0.95;
+                    trail.life -= trail.decay;
+                    
+                    if (trail.life <= 0) {
+                        this.trails.splice(i, 1);
+                    }
+                }
+            }
+
+            draw() {
+                // 清空画布
+                this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+                
+                // 绘制轨迹
+                for (const trail of this.trails) {
+                    this.ctx.globalAlpha = trail.life;
+                    this.ctx.fillStyle = trail.color;
+                    this.ctx.beginPath();
+                    this.ctx.arc(trail.x, trail.y, trail.size, 0, Math.PI * 2);
+                    this.ctx.fill();
+                }
+                
+                // 绘制粒子
+                for (const particle of this.particles) {
+                    this.ctx.globalAlpha = particle.life;
+                    
+                    if (particle.type === 'connection') {
+                        this.ctx.strokeStyle = particle.color || '#ffffff';
+                        this.ctx.lineWidth = 2;
+                        this.ctx.beginPath();
+                        this.ctx.moveTo(particle.x, particle.y);
+                        this.ctx.lineTo(particle.targetX, particle.targetY);
+                        this.ctx.stroke();
+                    } else {
+                        this.ctx.fillStyle = particle.color;
+                        this.ctx.beginPath();
+                        this.ctx.arc(particle.x, particle.y, particle.size, 0, Math.PI * 2);
+                        this.ctx.fill();
+                    }
+                }
+                
+                this.ctx.globalAlpha = 1;
+            }
+
+            animate() {
+                this.updateElements();
+                this.draw();
+                requestAnimationFrame(() => this.animate());
+            }
+        }
+
+        // 启动应用
+        document.addEventListener('DOMContentLoaded', () => {
+            new InteractiveWebsite();
+        });
+    </script>
+</body>
+</html>
